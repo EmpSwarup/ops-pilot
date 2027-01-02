@@ -77,6 +77,28 @@ class ApiKeyRepository:
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_active_by_hash(self, key_hash: str) -> ApiKey | None:
+        stmt = select(ApiKey).where(
+            ApiKey.key_hash == key_hash,
+            ApiKey.is_active.is_(True),
+            ApiKey.revoked_at.is_(None),
+        )
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def touch_last_used(self, organization_id: UUID, key_id: UUID) -> None:
+        api_key = (
+            await self.db.execute(
+                select(ApiKey).where(
+                    ApiKey.organization_id == organization_id,
+                    ApiKey.id == key_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if api_key is not None:
+            api_key.last_used_at = datetime.now(UTC)
+            await self.db.flush()
+
     async def create(
         self,
         *,

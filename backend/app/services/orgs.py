@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.models.identity import Membership, User
+from app.repositories.incidents import AuditLogRepository
 from app.repositories.orgs import OrgRepository
 from app.repositories.users import UserRepository
 from app.schemas.auth import OrganizationSummary, RoleType
@@ -35,6 +36,7 @@ class OrgService:
         self.db = db
         self.orgs = OrgRepository(db)
         self.users = UserRepository(db)
+        self.audit = AuditLogRepository(db)
 
     async def _unique_org_slug(self, name: str) -> str:
         base = make_slug(name)
@@ -60,6 +62,7 @@ class OrgService:
         self,
         *,
         organization_id: UUID,
+        actor_id: UUID,
         actor_role: str,
         email: str,
         role: RoleType,
@@ -82,6 +85,14 @@ class OrgService:
             user_id=user.id,
             role=role,
         )
+        await self.audit.create(
+            organization_id=organization_id,
+            actor_id=actor_id,
+            action="member.added",
+            resource_type="membership",
+            resource_id=membership.id,
+            metadata={"user_id": str(user.id), "email": user.email, "role": role},
+        )
         await self.db.commit()
         membership.user = user
         return _to_member_response(membership)
@@ -90,6 +101,7 @@ class OrgService:
         self,
         *,
         organization_id: UUID,
+        actor_id: UUID,
         actor_role: str,
         member_id: UUID,
         role: RoleType,
@@ -103,6 +115,7 @@ class OrgService:
                 403, "FORBIDDEN", "Only an organization owner can modify or assign the owner role."
             )
 
+        old_role = target.role
         if target.role == "owner" and role != "owner":
             owners = await self.orgs.lock_owners(organization_id)
             if len(owners) <= 1:
@@ -114,6 +127,14 @@ class OrgService:
 
         updated = await self.orgs.update_role(organization_id, member_id, role)
         assert updated is not None
+        await self.audit.create(
+            organization_id=organization_id,
+            actor_id=actor_id,
+            action="member.role_updated",
+            resource_type="membership",
+            resource_id=member_id,
+            metadata={"user_id": str(target.user_id), "from": old_role, "to": role},
+        )
         await self.db.commit()
         return _to_member_response(updated)
 
@@ -121,6 +142,7 @@ class OrgService:
         self,
         *,
         organization_id: UUID,
+        actor_id: UUID,
         actor_role: str,
         member_id: UUID,
     ) -> None:
@@ -140,5 +162,15 @@ class OrgService:
                     "Cannot remove the last owner of the organization.",
                 )
 
+        removed_user_id = str(target.user_id)
+        removed_role = target.role
         await self.orgs.delete_membership(organization_id, member_id)
+        await self.audit.create(
+            organization_id=organization_id,
+            actor_id=actor_id,
+            action="member.removed",
+            resource_type="membership",
+            resource_id=member_id,
+            metadata={"user_id": removed_user_id, "role": removed_role},
+        )
         await self.db.commit()

@@ -1,11 +1,12 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Header, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_org_admin, require_org_member
 from app.db.session import get_db
 from app.models.identity import Membership
+from app.schemas.incidents import AnalyzeRawRequest, IngestErrorResponse
 from app.schemas.projects import (
     ApiKeyCreatedResponse,
     ApiKeyResponse,
@@ -13,6 +14,7 @@ from app.schemas.projects import (
     CreateProjectRequest,
     ProjectResponse,
 )
+from app.services.ingest import IngestionService
 from app.services.projects import ProjectService
 
 router = APIRouter(prefix="/orgs/{org_id}/projects", tags=["projects"])
@@ -84,8 +86,32 @@ async def revoke_project_key(
     org_id: UUID,
     project_id: UUID,
     key_id: UUID,
-    _membership: Membership = Depends(require_org_admin),
+    membership: Membership = Depends(require_org_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    await ProjectService(db).revoke_key(org_id, project_id, key_id)
+    await ProjectService(db).revoke_key(
+        org_id, project_id, key_id, actor_id=membership.user_id
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{project_id}/analyze-raw",
+    response_model=IngestErrorResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def analyze_raw_error(
+    org_id: UUID,
+    project_id: UUID,
+    payload: AnalyzeRawRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    membership: Membership = Depends(require_org_member),
+    db: AsyncSession = Depends(get_db),
+) -> IngestErrorResponse:
+    return await IngestionService(db).ingest_raw(
+        organization_id=org_id,
+        project_id=project_id,
+        actor_id=membership.user_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+    )

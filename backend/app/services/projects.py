@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.security import generate_api_key
+from app.repositories.incidents import AuditLogRepository
 from app.repositories.projects import ApiKeyRepository, ProjectRepository
 from app.schemas.projects import (
     ApiKeyCreatedResponse,
@@ -20,6 +21,7 @@ class ProjectService:
         self.db = db
         self.projects = ProjectRepository(db)
         self.keys = ApiKeyRepository(db)
+        self.audit = AuditLogRepository(db)
 
     async def _unique_project_slug(self, organization_id: UUID, name: str) -> str:
         base = make_slug(name)
@@ -77,15 +79,38 @@ class ProjectService:
             rate_limit_per_min=rate_limit_per_min,
             created_by=created_by,
         )
+        await self.audit.create(
+            organization_id=organization_id,
+            actor_id=created_by,
+            action="api_key.created",
+            resource_type="api_key",
+            resource_id=api_key.id,
+            metadata={"project_id": str(project_id), "name": name, "key_prefix": key_prefix},
+        )
         await self.db.commit()
         return ApiKeyCreatedResponse(
             **ApiKeyResponse.model_validate(api_key).model_dump(),
             raw_key=raw_key,
         )
 
-    async def revoke_key(self, organization_id: UUID, project_id: UUID, key_id: UUID) -> None:
+    async def revoke_key(
+        self,
+        organization_id: UUID,
+        project_id: UUID,
+        key_id: UUID,
+        *,
+        actor_id: UUID | None = None,
+    ) -> None:
         await self._require_project(organization_id, project_id)
         revoked = await self.keys.revoke(organization_id, project_id, key_id)
         if revoked is None:
             raise AppError(404, "API_KEY_NOT_FOUND", "API key not found in this project.")
+        await self.audit.create(
+            organization_id=organization_id,
+            actor_id=actor_id,
+            action="api_key.revoked",
+            resource_type="api_key",
+            resource_id=key_id,
+            metadata={"project_id": str(project_id), "key_prefix": revoked.key_prefix},
+        )
         await self.db.commit()

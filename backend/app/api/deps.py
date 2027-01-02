@@ -1,15 +1,17 @@
 from uuid import UUID
 
 import structlog
-from fastapi import Depends
+from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.core.security import decode_token
+from app.core.security import decode_token, hash_api_key
 from app.db.session import get_db
 from app.models.identity import Membership, User
+from app.models.project import ApiKey
 from app.repositories.orgs import OrgRepository
+from app.repositories.projects import ApiKeyRepository
 from app.repositories.users import UserRepository
 
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -58,3 +60,18 @@ async def require_org_admin(
             "This action requires owner or admin privileges.",
         )
     return membership
+
+
+async def require_api_key(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    db: AsyncSession = Depends(get_db),
+) -> ApiKey:
+    if not x_api_key or not x_api_key.strip():
+        raise AppError(401, "INVALID_API_KEY", "Missing API key.")
+
+    api_key = await ApiKeyRepository(db).get_active_by_hash(hash_api_key(x_api_key.strip()))
+    if api_key is None:
+        raise AppError(401, "INVALID_API_KEY", "Invalid or revoked API key.")
+
+    structlog.contextvars.bind_contextvars(organization_id=str(api_key.organization_id))
+    return api_key
