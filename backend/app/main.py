@@ -40,11 +40,20 @@ def _current_request_id(request: Request) -> str:
     )
 
 
-def _error_response(status_code: int, code: str, message: str, request_id: str) -> JSONResponse:
+def _error_response(
+    status_code: int,
+    code: str,
+    message: str,
+    request_id: str,
+    extra_headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    headers = {"X-Request-ID": request_id}
+    if extra_headers:
+        headers.update(extra_headers)
     return JSONResponse(
         status_code=status_code,
         content={"error": {"code": code, "message": message, "request_id": request_id}},
-        headers={"X-Request-ID": request_id},
+        headers=headers,
     )
 
 
@@ -107,7 +116,13 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
-        return _error_response(exc.status_code, exc.code, exc.message, _current_request_id(request))
+        return _error_response(
+            exc.status_code,
+            exc.code,
+            exc.message,
+            _current_request_id(request),
+            extra_headers=exc.headers,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(
