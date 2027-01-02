@@ -8,7 +8,17 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import get_settings
 from app.db.base import Base
-from app.models import ApiKey, Membership, Organization, Project, User  # noqa: F401
+from app.models import (  # noqa: F401
+    ApiKey,
+    AuditLog,
+    ErrorEvent,
+    Incident,
+    IncidentComment,
+    Membership,
+    Organization,
+    Project,
+    User,
+)
 
 config = context.config
 
