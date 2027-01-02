@@ -55,7 +55,8 @@ async def db_session(db_engine) -> AsyncGenerator[AsyncSession, None]:
     async with session_factory() as session:
         await session.execute(
             text(
-                "TRUNCATE TABLE api_keys, projects, memberships, organizations, users "
+                "TRUNCATE TABLE audit_logs, incident_comments, error_events, incidents, "
+                "api_keys, projects, memberships, organizations, users "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -67,13 +68,15 @@ async def db_session(db_engine) -> AsyncGenerator[AsyncSession, None]:
 @pytest.fixture
 async def redis_client() -> AsyncGenerator[Redis, None]:
     client = Redis.from_url(_test_redis_url(), decode_responses=True)
-    keys = await client.keys("revoked_refresh:*")
-    if keys:
-        await client.delete(*keys)
+    for pattern in ("revoked_refresh:*", "rl:apikey:*"):
+        keys = await client.keys(pattern)
+        if keys:
+            await client.delete(*keys)
     yield client
-    keys = await client.keys("revoked_refresh:*")
-    if keys:
-        await client.delete(*keys)
+    for pattern in ("revoked_refresh:*", "rl:apikey:*"):
+        keys = await client.keys(pattern)
+        if keys:
+            await client.delete(*keys)
     await client.aclose()
 
 
