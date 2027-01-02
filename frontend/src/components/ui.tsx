@@ -2,7 +2,7 @@
 
 import { useEffect, useId, type ReactNode } from "react";
 import { AlertCircle, X } from "lucide-react";
-import type { OrgRole } from "@/lib/api";
+import type { IncidentStatus, OrgRole, Severity, TriageStatus } from "@/lib/api";
 
 export function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
@@ -165,4 +165,112 @@ export function formatShortDate(iso: string | null | undefined): string {
     day: "numeric",
     year: "numeric",
   }).format(date);
+}
+
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+export function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return "—";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+  return formatShortDate(iso);
+}
+
+export function formatDurationMinutes(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) return "—";
+  if (minutes < 1) return "<1m";
+  if (minutes < 60) return `${Math.round(minutes)}m`;
+  const hours = Math.floor(minutes / 60);
+  const remMin = Math.round(minutes % 60);
+  if (hours < 24) return remMin > 0 ? `${hours}h ${remMin}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  const remHr = hours % 24;
+  return remHr > 0 ? `${days}d ${remHr}h` : `${days}d`;
+}
+
+export function SeverityBadge({ severity }: { severity: Severity }) {
+  const styles: Record<Severity, { pill: string; dot: string }> = {
+    critical: {
+      pill: "bg-danger-subtle text-danger border-[#FECACA]",
+      dot: "bg-danger",
+    },
+    high: {
+      pill: "bg-[#FFF7ED] text-[#C2410C] border-[#FED7AA]",
+      dot: "bg-[#EA580C]",
+    },
+    medium: {
+      pill: "bg-warning-subtle text-warning border-[#FDE68A]",
+      dot: "bg-[#D97706]",
+    },
+    low: {
+      pill: "bg-surface-subtle text-ink-secondary border-border",
+      dot: "bg-ink-muted",
+    },
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium capitalize ${styles[severity].pill}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${styles[severity].dot}`} aria-hidden="true" />
+      {severity}
+    </span>
+  );
+}
+
+export function IncidentStatusBadge({ status }: { status: IncidentStatus }) {
+  const styles: Record<IncidentStatus, string> = {
+    open: "bg-danger-subtle text-danger border-[#FECACA]",
+    investigating: "bg-accent-subtle text-accent border-[#C7D8FE]",
+    resolved: "bg-success-subtle text-success border-[#A7F3D0]",
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium capitalize ${styles[status]}`}
+    >
+      {status}
+    </span>
+  );
+}
+
+export function TriageStatusBadge({ status }: { status: TriageStatus }) {
+  const labels: Record<TriageStatus, string> = {
+    pending: "AI pending",
+    analyzing: "AI analyzing",
+    completed: "AI triaged",
+    failed: "AI failed",
+  };
+  const styles: Record<TriageStatus, string> = {
+    pending: "bg-surface-subtle text-ink-muted border-border",
+    analyzing: "bg-accent-subtle text-accent border-[#C7D8FE]",
+    completed: "bg-success-subtle text-success border-[#A7F3D0]",
+    failed: "bg-warning-subtle text-warning border-[#FDE68A]",
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${styles[status]}`}
+    >
+      {labels[status]}
+    </span>
+  );
 }

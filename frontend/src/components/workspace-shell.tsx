@@ -17,6 +17,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  Terminal,
   Users,
   X,
 } from "lucide-react";
@@ -34,9 +35,15 @@ const createOrgSchema = z.object({
 
 type CreateOrgFormValues = z.infer<typeof createOrgSchema>;
 
-const NAV_ITEMS = [
+const NAV_ITEMS: Array<{
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  tag?: string;
+}> = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/incidents", label: "Incidents", icon: AlertTriangle, tag: "Phase 2" },
+  { href: "/incidents", label: "Incidents", icon: AlertTriangle },
+  { href: "/analyze", label: "Quick Analyze", icon: Terminal },
   { href: "/projects", label: "Projects & Keys", icon: FolderKey },
   { href: "/team", label: "Team & RBAC", icon: Users },
   { href: "/metrics", label: "Metrics", icon: Activity, tag: "Phase 4" },

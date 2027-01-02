@@ -67,6 +67,156 @@ export interface CreatedApiKey extends ApiKey {
   raw_key: string;
 }
 
+export type Severity = "critical" | "high" | "medium" | "low";
+export type IncidentStatus = "open" | "investigating" | "resolved";
+export type TriageStatus = "pending" | "analyzing" | "completed" | "failed";
+export type MetricsRange = "24h" | "7d" | "30d";
+
+export interface ErrorVolumeBucket {
+  bucket: string;
+  count: number;
+}
+
+export interface OverviewMetricsResponse {
+  range: MetricsRange;
+  total_events: number;
+  open_incidents: number;
+  investigating_incidents: number;
+  resolved_incidents: number;
+  mttr_minutes: number | null;
+  by_severity: Record<Severity, number>;
+  error_volume: ErrorVolumeBucket[];
+  available_services: string[];
+  available_environments: string[];
+}
+
+export interface ErrorEvent {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  incident_id: string;
+  error_type: string;
+  message: string;
+  stack_trace: string | null;
+  raw_log: string | null;
+  service_name: string;
+  environment: string;
+  release: string | null;
+  request_context: Record<string, unknown>;
+  tags: Record<string, unknown>;
+  redaction_count: number;
+  idempotency_key: string | null;
+  occurred_at: string;
+  created_at: string;
+}
+
+export interface IncidentSummary {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  fingerprint: string;
+  title: string;
+  service_name: string;
+  environment: string;
+  severity: Severity;
+  status: IncidentStatus;
+  triage_status: TriageStatus;
+  assignee_id: string | null;
+  occurrence_count: number;
+  first_seen_at: string;
+  last_seen_at: string;
+  resolved_at: string | null;
+  resolution_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IncidentDetail extends IncidentSummary {
+  assignee: User | null;
+  recent_events: ErrorEvent[];
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface UpdateIncidentPayload {
+  status?: IncidentStatus;
+  severity?: Severity;
+  assignee_id?: string | null;
+  resolution_note?: string | null;
+}
+
+export interface IncidentComment {
+  id: string;
+  organization_id: string;
+  incident_id: string;
+  author_id: string;
+  author: User;
+  body: string;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: string;
+  organization_id: string;
+  actor_id: string | null;
+  actor: User | null;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AnalyzeRawPayload {
+  raw_log?: string;
+  stack_trace?: string;
+  message?: string;
+  error_type?: string;
+  service_name?: string;
+  environment?: string;
+  release?: string;
+  request_context?: Record<string, unknown>;
+  tags?: Record<string, unknown>;
+}
+
+export interface IngestErrorResponse {
+  event_id: string;
+  incident_id: string;
+  is_new_incident: boolean;
+  triage_status: TriageStatus;
+  redactions_applied: number;
+}
+
+export interface OverviewMetricsParams {
+  range: MetricsRange;
+  project_id?: string;
+  environment?: string;
+  service_name?: string;
+}
+
+export interface ListIncidentsParams {
+  project_id?: string;
+  status?: IncidentStatus;
+  severity?: Severity;
+  environment?: string;
+  service_name?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListAuditLogsParams {
+  resource_type?: string;
+  resource_id?: string;
+  limit?: number;
+  offset?: number;
+}
+
 interface BackendErrorEnvelope {
   error?: {
     code?: string;
@@ -346,4 +496,151 @@ export const projectsApi = {
       method: "DELETE",
     });
   },
+
+  analyzeRaw(
+    orgId: string,
+    projectId: string,
+    payload: AnalyzeRawPayload
+  ): Promise<IngestErrorResponse> {
+    return apiRequest<IngestErrorResponse>(
+      `/api/v1/orgs/${orgId}/projects/${projectId}/analyze-raw`,
+      {
+        method: "POST",
+        body: payload,
+      }
+    );
+  },
 };
+
+function buildQuery(params: Record<string, string | number | undefined | null>): string {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") {
+      sp.set(key, String(value));
+    }
+  }
+  const qs = sp.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export const metricsApi = {
+  getOverview(
+    orgId: string,
+    params: OverviewMetricsParams
+  ): Promise<OverviewMetricsResponse> {
+    const qs = buildQuery({
+      range: params.range,
+      project_id: params.project_id,
+      environment: params.environment,
+      service_name: params.service_name,
+    });
+    return apiRequest<OverviewMetricsResponse>(
+      `/api/v1/orgs/${orgId}/metrics/overview${qs}`,
+      { method: "GET" }
+    );
+  },
+};
+
+export const incidentsApi = {
+  list(
+    orgId: string,
+    params: ListIncidentsParams = {}
+  ): Promise<PaginatedResponse<IncidentSummary>> {
+    const qs = buildQuery({
+      project_id: params.project_id,
+      status: params.status,
+      severity: params.severity,
+      environment: params.environment,
+      service_name: params.service_name,
+      q: params.q,
+      limit: params.limit,
+      offset: params.offset,
+    });
+    return apiRequest<PaginatedResponse<IncidentSummary>>(
+      `/api/v1/orgs/${orgId}/incidents${qs}`,
+      { method: "GET" }
+    );
+  },
+
+  get(orgId: string, incidentId: string): Promise<IncidentDetail> {
+    return apiRequest<IncidentDetail>(
+      `/api/v1/orgs/${orgId}/incidents/${incidentId}`,
+      { method: "GET" }
+    );
+  },
+
+  update(
+    orgId: string,
+    incidentId: string,
+    payload: UpdateIncidentPayload
+  ): Promise<IncidentDetail> {
+    return apiRequest<IncidentDetail>(
+      `/api/v1/orgs/${orgId}/incidents/${incidentId}`,
+      {
+        method: "PATCH",
+        body: payload,
+      }
+    );
+  },
+
+  listEvents(
+    orgId: string,
+    incidentId: string,
+    params: { limit?: number; offset?: number } = {}
+  ): Promise<PaginatedResponse<ErrorEvent>> {
+    const qs = buildQuery({ limit: params.limit, offset: params.offset });
+    return apiRequest<PaginatedResponse<ErrorEvent>>(
+      `/api/v1/orgs/${orgId}/incidents/${incidentId}/events${qs}`,
+      { method: "GET" }
+    );
+  },
+
+  listComments(orgId: string, incidentId: string): Promise<IncidentComment[]> {
+    return apiRequest<IncidentComment[]>(
+      `/api/v1/orgs/${orgId}/incidents/${incidentId}/comments`,
+      { method: "GET" }
+    );
+  },
+
+  createComment(
+    orgId: string,
+    incidentId: string,
+    payload: { body: string }
+  ): Promise<IncidentComment> {
+    return apiRequest<IncidentComment>(
+      `/api/v1/orgs/${orgId}/incidents/${incidentId}/comments`,
+      {
+        method: "POST",
+        body: payload,
+      }
+    );
+  },
+};
+
+export const auditLogsApi = {
+  list(
+    orgId: string,
+    params: ListAuditLogsParams = {}
+  ): Promise<PaginatedResponse<AuditLog>> {
+    const qs = buildQuery({
+      resource_type: params.resource_type,
+      resource_id: params.resource_id,
+      limit: params.limit,
+      offset: params.offset,
+    });
+    return apiRequest<PaginatedResponse<AuditLog>>(
+      `/api/v1/orgs/${orgId}/audit-logs${qs}`,
+      { method: "GET" }
+    );
+  },
+};
+
+export const getOverviewMetrics = metricsApi.getOverview;
+export const listIncidents = incidentsApi.list;
+export const getIncident = incidentsApi.get;
+export const updateIncident = incidentsApi.update;
+export const listIncidentEvents = incidentsApi.listEvents;
+export const listIncidentComments = incidentsApi.listComments;
+export const createIncidentComment = incidentsApi.createComment;
+export const listAuditLogs = auditLogsApi.list;
+export const analyzeRaw = projectsApi.analyzeRaw;
